@@ -1,27 +1,30 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
-	"sync"
-	"time"
 )
 
-func processMessage(messageId int, wg *sync.WaitGroup) {
-	fmt.Println("Processing message:", messageId)
-	time.Sleep(1 * time.Second)
-	fmt.Println("Message processed:", messageId)
-
-	defer wg.Done()
+type User struct {
+	Name  string `json:"name"`
+	Age   int    `json:"age"`
+	Email string `json:"email,omitempty"`
 }
 
 func main() {
-	var wg sync.WaitGroup
-
-	for i := 1; i <= 3; i++ {
-		wg.Add(1)
-		go processMessage(i, &wg)
+	user := User{
+		Name: "Alice",
+		Age:  30,
+		// Email is left empty, so "omitempty" skips it
 	}
 
-	wg.Wait()
-	fmt.Println("All messages received!")
+	// Convert struct to JSON bytes
+	jsonBytes, err := json.Marshal(user)
+	if err != nil {
+		fmt.Println("Error:", err)
+		return
+	}
+
+	fmt.Println(string(jsonBytes))
+	// Output: {"name":"Alice","age":30}
 }
