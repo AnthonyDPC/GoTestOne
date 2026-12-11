@@ -1,28 +1,27 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"sync"
+	"time"
+)
 
-type WhatsAppMessage struct {
-	Sender  string
-	Content string
-	Audio   bool
-}
+func processMessage(messageId int, wg *sync.WaitGroup) {
+	fmt.Println("Processing message:", messageId)
+	time.Sleep(1 * time.Second)
+	fmt.Println("Message processed:", messageId)
 
-func ProcessMessage(message *WhatsAppMessage) {
-	fmt.Println(message.Sender)
-	if message.Audio {
-		fmt.Println("Sending audio to transcription...")
-	} else {
-		fmt.Println("Regular text message")
-	}
+	defer wg.Done()
 }
 
 func main() {
-	Message := WhatsAppMessage{
-		Sender:  "Anthony",
-		Content: "Hello!",
-		Audio:   false,
+	var wg sync.WaitGroup
+
+	for i := 1; i <= 3; i++ {
+		wg.Add(1)
+		go processMessage(i, &wg)
 	}
 
-	ProcessMessage(&Message)
+	wg.Wait()
+	fmt.Println("All messages received!")
 }
