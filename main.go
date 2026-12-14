@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/mdp/qrterminal/v3"
 	whatsmeow "github.com/polymorfa/hypermeow" // fork do whatsmeow exigido pelo meowcaller (pacote "whatsmeow")
@@ -17,6 +20,8 @@ import (
 	_ "modernc.org/sqlite" // driver SQLite em Go puro (sem CGO)
 )
 
+const pastaGravacoes = "gravacoes"
+
 func main() {
 	ctx := context.Background()
 	logWA := waLog.Stdout("WhatsApp", "DEBUG", true)
@@ -26,6 +31,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	defer db.Close()
 	container := sqlstore.NewWithDB(db, "sqlite3", logWA)
 	if err := container.Upgrade(ctx); err != nil {
 		panic(err)
@@ -46,26 +52,59 @@ func main() {
 	// 2. Cliente WhatsApp (whatsmeow)
 	wa := whatsmeow.NewClient(device, logWA)
 
+	// Pasta onde ficam as gravações das chamadas
+	if err := os.MkdirAll(pastaGravacoes, 0o755); err != nil {
+		panic(err)
+	}
+
 	// 3. Cliente de chamadas (meowcaller) — registrar antes de conectar
 	client := meowcaller.NewClient(wa)
 
+	// Chamadas em andamento, para poder desligá-las no Ctrl+C
+	var mu sync.Mutex
+	ativas := map[string]*meowcaller.Call{}
+
 	client.OnIncomingCall(func(call *meowcaller.Call) {
 		fmt.Println("📞 Chamada recebida de", call.Peer())
+
+		// Grava o áudio da outra pessoa em um WAV por chamada.
+		// O meowcaller fecha o arquivo sozinho quando a chamada termina.
+		arquivo := filepath.Join(pastaGravacoes, fmt.Sprintf("%s_%s.wav", time.Now().Format("20060102-150405"), call.ID()))
+		if wav, err := meowcaller.WAVRecorder(arquivo); err != nil {
+			fmt.Println("Erro ao criar gravação:", err)
+			arquivo = ""
+		} else {
+			call.Receive(wav) // antes do Answer, para não perder o começo
+		}
+
+		mu.Lock()
+		ativas[call.ID()] = call
+		mu.Unlock()
+
+		// Registra antes de atender, para não perder um encerramento imediato
+		call.OnEnd(func(reason string) {
+			mu.Lock()
+			delete(ativas, call.ID())
+			mu.Unlock()
+			fmt.Println("📴 Chamada encerrada:", reason)
+			if arquivo != "" {
+				fmt.Println("💾 Áudio salvo em", arquivo)
+			}
+		})
 
 		if err := call.Answer(); err != nil {
 			fmt.Println("Erro ao atender:", err)
 			return
 		}
 		fmt.Println("✅ Chamada atendida!")
-
-		call.OnEnd(func(reason string) {
-			fmt.Println("📴 Chamada encerrada:", reason)
-		})
 	})
 
 	// 4. Conectar (mostra QR code na primeira vez)
 	if wa.Store.ID == nil {
-		qrChan, _ := wa.GetQRChannel(ctx)
+		qrChan, err := wa.GetQRChannel(ctx)
+		if err != nil {
+			panic(err)
+		}
 		if err := wa.Connect(); err != nil {
 			panic(err)
 		}
@@ -92,6 +131,19 @@ func main() {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	<-sig
+
+	// Desliga as chamadas em andamento: assim os WAVs são finalizados corretamente
+	mu.Lock()
+	pendentes := make([]*meowcaller.Call, 0, len(ativas))
+	for _, c := range ativas {
+		pendentes = append(pendentes, c)
+	}
+	mu.Unlock()
+	for _, c := range pendentes {
+		if err := c.Hangup(); err != nil {
+			fmt.Println("Erro ao desligar chamada:", err)
+		}
+	}
 
 	wa.Disconnect()
 }
