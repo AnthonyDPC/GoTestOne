@@ -20,7 +20,7 @@ import (
 	_ "modernc.org/sqlite" // driver SQLite em Go puro (sem CGO)
 )
 
-const DR = "gravacoes"
+const pastaGravacoes = "gravacoes"
 
 func main() {
 	ctx := context.Background()
