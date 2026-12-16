@@ -67,14 +67,17 @@ func main() {
 	client.OnIncomingCall(func(call *meowcaller.Call) {
 		fmt.Println("📞 Chamada recebida de", call.Peer())
 
-		// Grava o áudio da outra pessoa em um WAV por chamada.
-		// O meowcaller fecha o arquivo sozinho quando a chamada termina.
+		// Sua voz (microfone do PC) vai para a chamada, a de quem ligou sai nos
+		// alto-falantes, e as duas são gravadas num WAV estéreo por chamada.
+		// O meowcaller fecha tudo sozinho quando a chamada termina.
 		arquivo := filepath.Join(pastaGravacoes, fmt.Sprintf("%s_%s.wav", time.Now().Format("20060102-150405"), call.ID()))
-		if wav, err := meowcaller.WAVRecorder(arquivo); err != nil {
+		if conv, err := novaConversa(arquivo); err != nil {
 			fmt.Println("Erro ao criar gravação:", err)
 			arquivo = ""
 		} else {
-			call.Receive(wav) // antes do Answer, para não perder o começo
+			// Antes do Answer, para não perder o começo
+			call.Receive(conv)
+			call.Play(conv)
 		}
 
 		mu.Lock()
@@ -94,6 +97,7 @@ func main() {
 
 		if err := call.Answer(); err != nil {
 			fmt.Println("Erro ao atender:", err)
+			call.Hangup() // encerra a chamada: libera o microfone e finaliza o WAV
 			return
 		}
 		fmt.Println("✅ Chamada atendida!")
