@@ -12,12 +12,12 @@ import (
 	"time"
 
 	"github.com/mdp/qrterminal/v3"
-	whatsmeow "github.com/polymorfa/hypermeow" // fork do whatsmeow exigido pelo meowcaller (pacote "whatsmeow")
+	whatsmeow "github.com/polymorfa/hypermeow"
 	"github.com/polymorfa/hypermeow/store"
 	"github.com/polymorfa/hypermeow/store/sqlstore"
 	waLog "github.com/polymorfa/hypermeow/util/log"
 	"github.com/purpshell/meowcaller"
-	_ "modernc.org/sqlite" // driver SQLite em Go puro (sem CGO)
+	_ "modernc.org/sqlite"
 )
 
 const pastaGravacoes = "gravacoes"
@@ -26,7 +26,7 @@ func main() {
 	ctx := context.Background()
 	logWA := waLog.Stdout("WhatsApp", "DEBUG", true)
 
-	// 1. Banco local que guarda a sessão (assim só precisa escanear o QR uma vez)
+	// 1. Inicia SQL e armazena sessão do WhatsApp
 	db, err := sql.Open("sqlite", "file:sessao.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		panic(err)
@@ -42,7 +42,7 @@ func main() {
 		panic(err)
 	}
 
-	// Usa a versão atual do WhatsApp Web (evita o erro 405 "client outdated")
+	// Usa a versão atual do WhatsApp Web pra evitar o erro "unsupported version"
 	if v, err := whatsmeow.GetLatestVersion(ctx, nil); err == nil {
 		store.SetWAVersion(*v)
 	} else {
@@ -52,15 +52,15 @@ func main() {
 	// 2. Cliente WhatsApp (whatsmeow)
 	wa := whatsmeow.NewClient(device, logWA)
 
-	// Pasta onde ficam as gravações das chamadas
+	// Cria Pasta onde ficam as gravações das chamadas
 	if err := os.MkdirAll(pastaGravacoes, 0o755); err != nil {
 		panic(err)
 	}
 
-	// 3. Cliente de chamadas (meowcaller) — registrar antes de conectar
+	// 3. Inicia o meowcaller e registra o callback de chamadas recebidas com wa
 	client := meowcaller.NewClient(wa)
 
-	// Chamadas em andamento, para poder desligá-las no Ctrl+C
+	// Chamadas em andamento, pra poder desligar no Ctrl+C
 	var mu sync.Mutex
 	ativas := map[string]*meowcaller.Call{}
 
@@ -103,7 +103,7 @@ func main() {
 		fmt.Println("✅ Chamada atendida!")
 	})
 
-	// 4. Conectar (mostra QR code na primeira vez)
+	// 4. Conectar (na primeira vez mostra QR code)
 	if wa.Store.ID == nil {
 		qrChan, err := wa.GetQRChannel(ctx)
 		if err != nil {
